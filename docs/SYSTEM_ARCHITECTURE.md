@@ -1,118 +1,279 @@
 # System Architecture — Industrial HMI Monitor
 
-## 1. Purpose and boundary
+**Architecture status:** Current prototype with recommended target-state design  
+**Reference device:** Delta DOP-107EV  
+**Communication:** Modbus TCP  
+**Scope:** Single-device monitoring prototype
 
-This document describes the current single-device prototype and a recommended architecture for a future commercial product. The current implementation is a PC-hosted Streamlit application that communicates with a Delta DOP-107EV HMI over Modbus TCP. It is intended for monitoring and limited, supervised demonstration commands.
+## 1. Purpose
 
-The dashboard is not a PLC, safety controller, deterministic control loop, or certified alarm annunciator. Control and safety responsibilities remain in the PLC and designated safety systems.
+This document defines the logical architecture, component responsibilities, data flow, persistence model, command boundary, and evolution path of Industrial HMI Monitor.
 
-## 2. Logical architecture
+The current application is a PC-hosted Streamlit prototype. It reads selected tags from a Delta DOP-107EV HMI over Modbus TCP, displays live values, stores samples and basic events in SQLite, and provides historical views. It includes an optional coil-write demonstration that is disabled by default.
+
+The architecture does not position the application as a PLC, safety controller, deterministic control loop, or certified alarm annunciator.
+
+## 2. Architectural principles
+
+1. **Safety remains local:** PLC and designated safety systems retain all interlocks, permissives, trips, and emergency shutdowns.
+2. **Monitoring first:** Read-only operation is the default commissioning and deployment mode.
+3. **Explicit data quality:** Invalid, stale, and unavailable data must never be presented as fresh measurements.
+4. **Traceability:** Tag mappings, configuration, events, and test evidence should be versioned and reviewable.
+5. **Least privilege:** Network and user access should be restricted to the minimum necessary.
+6. **Separation of concerns:** Acquisition, validation, persistence, alarm evaluation, and presentation should be separable as the product matures.
+7. **No unsafe replay:** A pending command must not be replayed automatically after restart or communication recovery.
+
+## 3. Current logical architecture
 
 ```text
-Delta HMI / PLC Modbus TCP server
-             |
-       OT Ethernet network
-             |
-       TCP port 502
-             |
-   Python Modbus communication layer
-             |
-   Validation / conversion / status
-             |
-       Application services
-       |        |        |
-    Trends   Alarms    Command audit
-       |        |        |
-       +---- SQLite ----+
-             |
-       Streamlit user interface
-             |
-       Authorized local operator
++------------------------------------------+
+| Delta DOP-107EV HMI / Modbus TCP server  |
++----------------------+-------------------+
+                       |
+                OT Ethernet network
+                       |
+                Approved TCP/502
+                       |
++----------------------v-------------------+
+| Python Modbus communication manager      |
+| - TCP client                             |
+| - read holding register                  |
+| - read coil                              |
+| - timeout / retry / reconnect            |
++----------------------+-------------------+
+                       |
++----------------------v-------------------+
+| Conversion and basic validation          |
+| - raw register conversion                |
+| - plausibility check                     |
+| - communication status                   |
++----------------------+-------------------+
+                       |
++----------------------v-------------------+
+| Streamlit application services           |
+| - live display                           |
+| - threshold event handling               |
+| - acknowledgement                        |
+| - optional supervised command            |
++----------------------+-------------------+
+                       |
++----------------------v-------------------+
+| SQLite                                   |
+| - samples                                |
+| - alarms                                 |
+| - audit                                  |
++----------------------+-------------------+
+                       |
++----------------------v-------------------+
+| Streamlit user interface                 |
+| - live metrics                           |
+| - trend                                  |
+| - alarm history                          |
+| - audit trail / CSV export               |
++------------------------------------------+
 ```
 
-The diagram is a logical view. It does not imply that authentication, role-based access, or a hardened OT gateway is already implemented.
+This diagram describes the current prototype at a logical level. It does not imply the existence of authentication, role-based access, independent background services, high availability, or hardened gateway controls.
 
-## 3. Component responsibilities
+## 4. Component responsibilities
 
-### 3.1 Device interface
+### 4.1 Device and network interface
 
-The Modbus client reads the configured holding register and coil. Connection parameters include host, TCP port, device/unit identifier, timeout, and retry count. A production design should isolate each device connection in its own managed worker and prevent overlapping poll operations.
+The HMI exposes selected Modbus data. The monitoring host connects over TCP port 502 on an approved OT network path. Network policy should allow only approved source hosts and destinations.
 
-### 3.2 Data validation and engineering conversion
+The prototype has one configured endpoint. A future device registry should store device identity, protocol, address, port, unit ID, timeout, poll interval, tag map, and configuration revision.
 
-Before a value is accepted as a valid sample, validate the Modbus response, register count, data type, and configured engineering range. For the reference temperature channel, the proposed conversion is:
+### 4.2 Modbus communication manager
 
-`Temperature (°C) = Raw unsigned 16-bit register / 10`
+The current manager serializes client operations with a lock and provides connection, read, write, timeout, and retry handling.
 
-This conversion is a project assumption based on the HMI numeric display configuration. Confirm it at several known process values, including a safe simulated value if available. Invalid or stale data must be visibly distinguished from a valid measurement.
+Required hardening:
+- Detect changes to IP address and port and recreate the connection.
+- Validate response type, error state, and returned item count.
+- Maintain last-good timestamp and consecutive failure count.
+- Distinguish TCP failure, timeout, Modbus exception, invalid payload, and conversion failure.
+- Apply controlled reconnect backoff.
+- Avoid overlapping polls and uncontrolled concurrent clients.
+- Record diagnostic events without exposing credentials.
 
-### 3.3 Application services
+### 4.3 Data conversion and validation
 
-The application services coordinate polling, data persistence, threshold evaluation, alarm acknowledgement, export, and command verification. The user interface should not become the only owner of critical background tasks in a future multi-user or always-on release.
+The temperature reference conversion is:
 
-### 3.4 Persistence
+`Engineering value = (Raw value / divisor) + offset`
 
-SQLite currently stores sample history, alarm events, and audit records. A production implementation should define transaction boundaries, retention, backup, restore, schema migration, disk-full behavior, and integrity monitoring. Consider a managed time-series database only when scale, multi-device throughput, or multi-user reporting requires it.
+The current divisor is 10 and offset is zero. This is a project-specific assumption. Production tag definitions should explicitly identify:
+- Source device and protocol address.
+- Function code and data type.
+- Signedness and byte/word order.
+- Scale and offset.
+- Engineering unit.
+- Valid operating and instrument ranges.
+- Quality and stale-data rules.
+- Mapping revision and approval owner.
 
-### 3.5 Presentation
+### 4.4 Application services
 
-Streamlit provides a rapid operator-facing prototype with live values, trends, alarms, and audit views. Production deployment requires identity management, session controls, access policy, deployment hardening, and usability testing with operators.
+Application services coordinate polling, persistence, threshold evaluation, alarm acknowledgement, CSV export, and optional command verification.
 
-## 4. Data model
+In the prototype, acquisition is triggered from a Streamlit fragment. This is convenient for a demonstration but couples polling lifecycle to the UI runtime. A production design should use an independent supervised acquisition worker and expose data to the UI through a controlled service interface.
 
-| Entity | Main information | Purpose |
+### 4.5 Persistence
+
+SQLite stores samples, alarm events, and audit records. A production implementation must define:
+- Database schema version and migration strategy.
+- Transaction boundaries and write contention behavior.
+- Indexing and query performance.
+- Retention, archive, and deletion policy.
+- Backup and restore.
+- Disk-full behavior.
+- Integrity monitoring.
+- Access controls and encryption requirements based on site policy.
+- Export reconciliation and audit retention.
+
+### 4.6 Presentation layer
+
+Streamlit provides rapid development of a browser-based operator/engineering dashboard. Current views include live metrics, trends, alarm history, acknowledgement, and audit events.
+
+Production requirements include authenticated sessions, role-based views and actions, session timeout, secure deployment, browser access controls, usability testing, and a supported release lifecycle.
+
+## 5. Data flow
+
+1. The acquisition function initiates a Modbus TCP connection or reuses an active connection.
+2. The client reads the configured holding register and coil.
+3. The application checks Modbus response errors and extracts the returned values.
+4. The raw register is converted using the configured divisor.
+5. A basic plausibility check is applied to the calculated temperature.
+6. The result or communication failure is stored in SQLite.
+7. A successful sample is evaluated against configured high and low thresholds.
+8. The dashboard renders current status, trends, alarms, and audit information.
+9. If the separately gated command function is used, the application writes the coil, reads it back, and records the result.
+
+The current flow needs stronger response-length validation, explicit data-quality states, and independent acquisition scheduling before production use.
+
+## 6. Data model
+
+| Entity | Principal attributes | Purpose |
 |---|---|---|
-| Sample | timestamp, device, raw value, engineering value, mode, quality, response time | Historical process record |
-| Alarm | code, message, active state, raised time, acknowledgement identity/time | Alarm event tracking |
-| Audit | operator, requested action/value, read-back, result, timestamp | Supervisory command trace |
+| Device | ID, name, endpoint, protocol, unit ID, enabled state, configuration revision | Device registry in future design |
+| Tag | device ID, address, function, data type, scale, offset, unit, limits | Controlled tag mapping |
+| Sample | timestamp, device, tag, raw value, engineering value, quality, response time | Process history |
+| Alarm event | code, message, raised/cleared time, priority, state, acknowledgement | Event lifecycle |
+| Audit event | actor identity, action, target, requested value, read-back, outcome, timestamp | Traceable operator action |
+| System event | component, severity, event code, detail, timestamp | Diagnostics and health |
 
-The current data model is a prototype and should be reviewed before schema stabilization. Store UTC timestamps internally in a commercial release and display local time consistently.
+The current SQLite schema implements only a subset of this target model. Do not assume the future entities are already present in the database.
 
-## 5. Data-quality states
+## 7. Data quality and stale-state model
 
-A future product should expose explicit quality states such as GOOD, COMM_LOSS, BAD_RESPONSE, OUT_OF_RANGE, STALE, and CONFIG_ERROR. Never silently convert a communication failure into a plausible process value. Display the timestamp of the last successful sample and the age of that sample.
+A future release should use explicit quality values:
 
-## 6. Command path and safeguards
-
-The current optional command writes one coil and compares a subsequent read-back. It is disabled by default. Before any deployment with writes:
-
-1. Confirm the coil address and command polarity from the approved PLC/HMI design.
-2. Confirm PLC-side permissives and interlocks.
-3. Define authorized operator roles and approval requirements.
-4. Define command timeout, retry policy, duplicate-command behavior, and failure handling.
-5. Test read-back mismatch, communication loss during write, and PLC rejection.
-6. Record the operator identity and outcome.
-7. Ensure a failed or uncertain command is not reported as successful.
-
-A Modbus coil read-back confirms the stored bit state only; it does not confirm equipment motion or process outcome.
-
-## 7. Scaling to multiple devices
-
-Recommended future design:
-- Device registry with unique IDs and validated configuration.
-- Independent connection manager per device.
-- Per-device poll interval, timeout, retry, and health counters.
-- Bounded queues between acquisition and persistence.
-- Centralized structured logging.
-- Device-level quality and stale-data state.
-- Database indexes and retention policies.
-- UI filters by site, plant, area, and asset.
-
-## 8. Availability and recovery
-
-Define behavior for HMI reboot, network switch restart, host restart, database lock, disk full, time-source loss, and application upgrade. A production service should start under a restricted OS account, use a supervisor, log startup/shutdown, and recover without uncontrolled command replay. Do not automatically replay a pending control command after restart.
-
-## 9. Architecture decision record
-
-| Decision | Prototype choice | Revisit when |
+| Quality | Meaning | Display behavior |
 |---|---|---|
-| UI | Streamlit | Multi-role and high-availability needs grow |
-| Protocol | Modbus TCP | Additional industrial protocols are required |
-| Storage | SQLite | Multi-site or high-throughput requirements arise |
-| Deployment | Python host | Customer installer/service lifecycle is defined |
-| Device scope | One HMI | Multi-device scheduling is required |
-| Command safety | Writes disabled by default | Formal command governance is approved |
+| GOOD | Valid, current measurement | Display value and sample timestamp |
+| COMM_LOSS | No communication with device | Mark unavailable; show last-good age |
+| TIMEOUT | Request exceeded timeout | Mark unavailable and log timeout |
+| BAD_RESPONSE | Invalid or incomplete Modbus response | Reject measurement |
+| OUT_OF_RANGE | Value outside approved engineering range | Mark invalid; retain diagnostic context |
+| STALE | Last valid value exceeds configured age | Clearly label stale; do not present as current |
+| CONFIG_ERROR | Invalid tag or endpoint configuration | Disable affected acquisition |
 
-## 10. Release acceptance
+A failed read must not be converted to zero or silently reused as a fresh measurement. Last-known values may be displayed only with an unmistakable stale indicator and age.
 
-Architecture is not production-approved until security, reliability, performance, recovery, data integrity, usability, and site acceptance criteria have objective evidence.
+## 8. Alarm architecture
+
+The current prototype creates basic active high/low threshold events and supports acknowledgement. A target alarm service should define:
+- Alarm source and tag.
+- Setpoint and deadband.
+- On-delay and off-delay.
+- Priority and operator response.
+- Active, cleared, acknowledged, and returned-to-normal states.
+- Shelving and suppression rules where appropriate.
+- Alarm flood and chattering management.
+- Event retention and audit requirements.
+
+Alarm limits should be validated by the process owner. Dashboard alarm events must not be treated as substitutes for PLC protection or certified alarm functions.
+
+## 9. Command architecture and safety boundary
+
+The current command path is an optional single-coil write followed by read-back. It is disabled unless `ENABLE_WRITES=true`.
+
+Before any command path is approved:
+1. Confirm address, polarity, and semantics from the approved design.
+2. Verify PLC-side permissives and interlocks.
+3. Establish authenticated operator identity and role authorization.
+4. Define command confirmation, timeout, retry, and duplicate behavior.
+5. Confirm independent physical feedback for equipment response.
+6. Test loss of communication during command and read-back.
+7. Record the requested action and outcome.
+8. Define an approved rollback and manual operating procedure.
+
+A successful Modbus write or matching bit read-back does not prove a physical process outcome. Never automatically replay a command after restart or recovery.
+
+## 10. Recommended target-state architecture
+
+For a future multi-device product, consider the following separation:
+
+```text
+OT devices / HMI / PLC gateways
+             |
+       Segmented OT network
+             |
+  Device-specific acquisition workers
+             |
+  Protocol adapters and tag validation
+             |
+       Bounded message queues
+             |
+   Application / analytics services
+      |          |          |
+   Historian   Alarm      Audit
+      |          |          |
+      +------ Data services ------+
+                     |
+          Authenticated API layer
+                     |
+        Web dashboard / reporting
+```
+
+This is a recommendation, not the current implementation. Technology selection should follow scale, availability, support, and cybersecurity requirements rather than introducing infrastructure prematurely.
+
+## 11. Availability and recovery
+
+A production design should specify expected behavior for:
+- HMI restart.
+- Ethernet switch or network interruption.
+- Host restart.
+- Application crash.
+- Database lock or disk full.
+- Time-source loss or clock correction.
+- Configuration change during operation.
+- Application upgrade and rollback.
+- Loss of a single device in a multi-device installation.
+
+Use a restricted OS service account, supervised process lifecycle, controlled startup/shutdown, health checks, structured logs, and tested backup/restore. Never replay pending commands automatically.
+
+## 12. Architecture decisions
+
+| Decision | Current prototype | Revisit when |
+|---|---|---|
+| UI | Streamlit | Multi-role or enterprise UX required |
+| Protocol | Modbus TCP | Additional protocols or gateways required |
+| Storage | SQLite | Multi-device throughput or concurrent writers grow |
+| Runtime | UI-coupled Python process | Always-on acquisition is required |
+| Device count | One HMI | Multi-device management is required |
+| Identity | Free-text operator label | Before any operational command or multi-user release |
+| Command | Single coil, disabled by default | Only after formal safety/security approval |
+
+## 13. Architecture acceptance criteria
+
+The architecture should not be considered production-approved until:
+- Tag mapping and conversion are independently verified.
+- Data-quality and stale behavior are tested.
+- Communication loss and recovery meet agreed criteria.
+- Data persistence and restore are demonstrated.
+- Alarm behavior is accepted by the process owner.
+- User identity and access controls are tested.
+- Network segmentation and cybersecurity review are complete.
+- Performance and soak tests meet documented targets.
+- FAT/SAT and operational ownership are signed off.
