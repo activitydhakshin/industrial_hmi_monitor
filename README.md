@@ -96,17 +96,29 @@ The reference also distinguishes the serial Modbus RTU configuration shown in on
 
 ```text
 industrial_hmi_monitor/
+├── .github/workflows/ci.yml
+├── .gitignore
 ├── app.py
 ├── requirements.txt
 ├── README.md
+├── SECURITY.md
 └── docs/
     ├── TECHNICAL_REPORT.md
     ├── SYSTEM_ARCHITECTURE.md
     ├── COMMUNICATION_DESIGN.md
     ├── COMMISSIONING_AND_TESTING.md
     ├── CYBERSECURITY.md
-    └── PRODUCT_ROADMAP.md
+    ├── PRODUCT_ROADMAP.md
+    └── HMI_SCREENSHOT_REFERENCE.md
 ```
+
+## Automated checks
+
+A GitHub Actions workflow runs a Python syntax compilation, installs the declared dependencies, and verifies the primary imports on pushes and pull requests to `main`. Passing these checks does not prove Modbus communication, HMI compatibility, process correctness, or production readiness; hardware commissioning remains mandatory.
+
+## Contributing and security
+
+Please open an issue for a reproducible bug or proposed improvement, without including confidential plant information. See [SECURITY.md](SECURITY.md) before reporting a vulnerability. Do not upload credentials, live plant data, database files, or customer-specific network details.
 
 ## Validation status
 
