@@ -86,6 +86,12 @@ SQLite is used for local persistence. Establish a documented backup schedule, re
 - Keep safety interlocks, permissives, trips, and emergency shutdowns in the PLC/safety system.
 - Start with monitoring-only operation. Validate any command path separately under an approved risk assessment.
 
+## HMI configuration and demonstration reference
+
+The supplied DIAScreen and dashboard screenshots are documented in words in [HMI Screenshot Reference](docs/HMI_SCREENSHOT_REFERENCE.md). It describes the numeric-display examples (16-bit Word, 32-bit Double Word and 32-bit floating point), the temperature tag configuration, Modbus communication settings, historical-data buffer/CSV fields, internal-memory tags, HMI firmware information, and the two-page dashboard demonstration.
+
+The reference also distinguishes the serial Modbus RTU configuration shown in one DIAScreen view from the Modbus TCP connection used by the Python dashboard. Do not treat these as the same link. A screenshot containing a populated password field was intentionally excluded; change any credential that may have been exposed and redact secrets from future evidence.
+
 ## Repository map
 
 ```text
