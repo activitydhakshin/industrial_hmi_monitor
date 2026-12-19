@@ -1,237 +1,229 @@
 # Technical Report — Industrial HMI Monitor
 
-**Document class:** Engineering prototype technical report  
-**Product:** Industrial HMI Monitor  
-**Reference device:** Delta DOP-107EV  
-**Communication:** Modbus TCP  
-**Implementation:** Python, Streamlit, Pymodbus, Pandas, SQLite  
-**Status:** Prototype; site validation and production hardening pending
+**Document type:** Engineering technical report  
+**Project:** Industrial HMI Monitor  
+**Reference equipment:** Delta DOP-107EV HMI  
+**Protocol:** Modbus TCP  
+**Software stack:** Python, Streamlit, Pymodbus, Pandas, SQLite  
+**Document status:** Prototype design and implementation description  
+**Release status:** Not production-approved
 
 ## 1. Executive summary
 
-Industrial HMI Monitor is a PC-hosted prototype for monitoring selected data exposed by a Delta DOP-107EV HMI over Modbus TCP. The current application reads one holding register used for temperature and one coil used for mode indication. It displays live values and communication state, stores samples and events in SQLite, provides basic high/low threshold event handling and acknowledgement, and exports selected history as CSV.
+Industrial HMI Monitor is a PC-hosted engineering prototype that acquires selected data exposed by a Delta DOP-107EV HMI over Modbus TCP. The current implementation reads one holding register used as a temperature value and one coil used as a mode indication. It presents live values and communication status through a Streamlit interface, records timestamped samples and basic alarm events in SQLite, provides historical trend review and CSV export, and includes an optional supervised coil-write demonstration.
 
-The application also contains an optional supervised coil-write path. Writes are disabled by default and require the environment variable `ENABLE_WRITES=true`. The mode coil polarity is not verified. The application is not a certified SCADA package, safety system, or replacement for PLC control and protection.
+The application is designed to demonstrate an end-to-end industrial data path: field/HMI data exposure, Ethernet communication, protocol acquisition, engineering conversion, visualization, local persistence, and operator event recording.
 
-## 2. Project objectives
+The current software is a single-device prototype. It is not a certified SCADA product, safety controller, deterministic control system, or validated process optimization platform. The optional command path is disabled by default. The command coil semantics and polarity remain assumptions until verified against the approved PLC/HMI design and physical feedback.
 
-### 2.1 Prototype objectives
-- Demonstrate PC-to-HMI Modbus TCP communication.
-- Display selected process values and status.
-- Preserve timestamped local sample history.
-- Provide basic alarm event recording and acknowledgement.
-- Provide an auditable record of optional operator coil requests.
-- Establish a maintainable baseline for future product development.
+## 2. Background and engineering motivation
 
-### 2.2 Non-objectives
-The current version does not provide certified alarm management, safety control, deterministic closed-loop control, enterprise identity integration, multi-site device management, high availability, or a production cybersecurity assurance case.
+Industrial facilities require accessible process visibility, historical context, and traceable operational events. Small pilot systems and test rigs may expose useful data through an HMI but lack a dedicated engineering dashboard for rapid experimentation and analysis.
 
-## 3. Reference installation and mapping
+This prototype explores a lightweight software layer that can consume selected Modbus TCP data without replacing the existing PLC/HMI control architecture. It provides a foundation for later engineering applications such as equipment monitoring, energy analysis, process KPI calculation, and multi-device data aggregation.
 
-| Parameter | Reference value | Status |
+## 3. Objectives
+
+### 3.1 Functional objectives
+
+- Establish a Modbus TCP client connection to the reference HMI.
+- Read a configured holding register and coil.
+- Convert the raw temperature register to an engineering value using a configurable divisor.
+- Display live process and communication information.
+- Store valid and failed acquisition attempts with timestamps.
+- Generate basic high- and low-threshold alarm events.
+- Support alarm acknowledgement and event review.
+- Export selected historical records in CSV format.
+- Record optional command requests and their read-back result.
+
+### 3.2 Quality objectives
+
+- Keep writes disabled by default.
+- Provide bounded communication timeout and retry behavior.
+- Make communication failure visible.
+- Preserve historical records locally.
+- Document tag assumptions and commissioning steps.
+- Maintain clear separation between supervisory monitoring and PLC safety/control responsibilities.
+
+### 3.3 Explicit non-objectives
+
+The current release does not implement certified alarm management, closed-loop process control, safety functions, enterprise user identity, role-based access control, high availability, multi-site management, validated cybersecurity controls, or a production support lifecycle.
+
+## 4. System boundary and reference installation
+
+| Item | Reference |
+|---|---|
+| HMI model | Delta DOP-107EV |
+| Protocol | Modbus TCP |
+| HMI IP | `192.168.10.222` |
+| TCP port | `502` |
+| Unit ID | `1` |
+| Temperature tag | Holding register protocol offset `0` |
+| Mode indication | Coil protocol offset `2048` |
+| Temperature divisor | `10` |
+| Poll interval | `2 s` default |
+| Write permission | Disabled by default |
+
+The IP address is a private-network reference and must be confirmed at the installation. Do not assume it is suitable for another network or customer environment.
+
+### 4.1 Register addressing
+
+The temperature is commonly referred to as holding register 40001, while the Python protocol offset is configured as zero. Modbus device documentation, HMIs, and client libraries can use different reference conventions. Confirm the actual protocol offset with the HMI project and an independent Modbus client.
+
+### 4.2 Temperature engineering conversion
+
+The prototype uses:
+
+`Temperature (°C) = Raw register / 10`
+
+This conversion is inferred from a DIAScreen numeric-display configuration described as a 16-bit unsigned Word with one fractional digit. It is not a universally valid Delta scaling rule. Verify at multiple known values, including safe simulated test values where possible. Record raw value, HMI displayed value, calculated value, time, and project revision.
+
+### 4.3 Mode indication and command assumption
+
+The current reference mapping uses coil offset 2048, often displayed as 02049 under one-based notation. ON=AUTO and OFF=MANUAL is an unverified project assumption. Read-only indication must be checked against the PLC/HMI design and actual operating state before any command path is considered.
+
+## 5. Functional description
+
+### 5.1 Modbus acquisition
+
+The application uses Pymodbus TCP client operations to read:
+- One holding register for the raw temperature.
+- One coil for the mode bit.
+
+The communication manager serializes access using a re-entrant lock, applies configured timeouts and bounded retry attempts, and closes a failed client before a subsequent connection attempt.
+
+The current implementation should be further hardened to detect endpoint configuration changes, validate response type and payload length explicitly, and distinguish communication faults from invalid or out-of-range data.
+
+### 5.2 Engineering conversion and validation
+
+A raw unsigned register is converted using the configured divisor. The code applies a broad plausibility range to the resulting temperature. This is a basic guard only; it is not a process-specific validation range.
+
+A production design should define tag metadata including data type, engineering unit, scaling, offset, valid range, quality rules, source address, and versioned mapping approval.
+
+### 5.3 Visualization
+
+The Streamlit interface provides:
+- Device connection configuration.
+- Temperature and raw register metrics.
+- Mode coil state.
+- Communication response time.
+- Communication health message.
+- Configurable high/low alarm thresholds.
+- Supervised command controls when explicitly enabled.
+- Historical temperature trend.
+- Alarm event table and acknowledgement.
+- Operator audit table and CSV export.
+
+The current free-text operator name is an audit label only. It must not be treated as authenticated identity.
+
+### 5.4 Persistence
+
+SQLite stores three logical record types:
+
+| Table | Key fields | Purpose |
 |---|---|---|
-| HMI model | Delta DOP-107EV | User-provided project configuration |
-| HMI IP | `192.168.10.222` | Reference address; site dependent |
-| TCP port | `502` | Modbus TCP |
-| Unit ID | `1` | Confirm on target |
-| Temperature reference | 40001 | Displayed Modbus reference |
-| Temperature offset | `0` | Python protocol offset |
-| Temperature type | Unsigned 16-bit word | DIAScreen numeric display configuration |
-| Temperature divisor | `10` | Inferred; validate at multiple points |
-| Mode coil reference | 02049 | Displayed Modbus reference |
-| Mode coil offset | `2048` | Python protocol offset |
-| Coil ON meaning | AUTO | Assumption; unverified |
-| Coil OFF meaning | MANUAL | Assumption; unverified |
+| `samples` | timestamp, device IP, temperature, raw value, mode, communication state, response time, message | Acquisition history |
+| `alarms` | timestamp, alarm code, message, active, acknowledged, operator, acknowledgement time | Basic alarm events |
+| `audit` | timestamp, operator label, action, requested value, read-back, result, details | Command and acknowledgement events |
 
-Modbus reference addresses are often shown as one-based values while client libraries use zero-based protocol offsets. The address relationship must be verified with an independent Modbus client and the approved HMI/PLC mapping.
+The present database schema is a prototype. Production use requires schema migration, retention, backup, restore, integrity monitoring, disk-full handling, access controls, and defined transaction behavior.
 
-The DIAScreen temperature object reference was recorded as `{EtherLink1}1@R-0`, Word (16-bit), unsigned decimal, one fractional digit, gain 1.0 and offset 0.0. The application conversion `temperature = raw / 10.0` is an inference from the displayed decimal precision, not a confirmed device scaling specification. Validate it using several actual or safely simulated values.
+### 5.5 Alarm handling
 
-## 4. Functional description
+The application evaluates high and low threshold conditions during successful acquisition. It creates an active event if one does not already exist for the alarm code and closes the active event when the condition clears. Alarm acknowledgement is stored separately.
 
-### 4.1 Modbus acquisition
-The application instantiates a Modbus TCP client and reads:
-- One holding register at the configured temperature offset.
-- One coil at the configured mode offset.
+This is basic event tracking, not a complete industrial alarm-management implementation. Deadband, on/off delay, priority, shelving, suppression, rationalization, alarm flood handling, and approved alarm philosophy are not implemented.
 
-The application uses a configurable socket timeout and bounded application-level retry count. A successful response is converted to a temperature value and checked against a broad plausibility range. Failed reads return an unavailable state rather than a new process value.
+### 5.6 Optional command path
 
-### 4.2 User interface
-The Streamlit interface includes:
-- Device connection and mapping fields.
-- Temperature, raw register, mode coil and response-time indicators.
-- Communication health message and counters.
-- Configurable high and low alarm thresholds.
-- Optional AUTO/MANUAL request controls.
-- Temperature trend view.
-- Alarm history and acknowledgement controls.
-- Operator audit history and CSV export.
+When explicitly enabled by environment configuration, the UI can request AUTO or MANUAL by writing the configured coil and then reading it back. A matching bit is recorded as a successful write/read-back.
 
-### 4.3 Alarm event behavior
-The current application creates a high or low alarm event when the valid temperature crosses the configured threshold and closes the active event when the condition clears. It avoids creating a second active event with the same alarm code while one remains active. Acknowledgement stores the operator name and timestamp.
+This does not prove physical equipment response or process outcome. The current application lacks authenticated operator identity and production-grade role/approval enforcement. Do not enable writes on a live process until the mapping, command semantics, PLC permissives, physical feedback, risk assessment, authorization, and operating procedure are approved and tested.
 
-This is basic event handling, not a complete industrial alarm philosophy. It does not yet implement configurable deadband, on/off delays, priority rationalization, shelving, suppression by operating state, alarm flood management, or a fully defined lifecycle.
+## 6. Software architecture
 
-### 4.4 Command behavior
-The command feature is disabled by default. When enabled, the application writes the selected coil value, reads the coil back, compares the returned bit with the requested value, and records the result in the audit table.
+The prototype is organized around:
+1. Configuration values from environment defaults and UI inputs.
+2. A cached Modbus manager that serializes protocol operations.
+3. Acquisition and conversion logic.
+4. SQLite persistence functions.
+5. Alarm and audit helper functions.
+6. Streamlit presentation and user interaction.
 
-Read-back confirms only the bit value returned by the Modbus server. It does not prove that a pump, valve, blower, or process entered the requested physical state. Confirm actual coil semantics and PLC permissives before any write test. Never use the dashboard to bypass PLC interlocks.
+The UI fragment triggers periodic acquisition. For a production always-on service, acquisition should be decoupled from browser sessions and UI reruns. A managed background worker, bounded queues, health supervision, and independent persistence service would provide a more robust foundation.
 
-## 5. Software architecture
+## 7. Reliability considerations
 
-| Layer | Current implementation | Responsibility |
-|---|---|---|
-| Presentation | Streamlit | Operator display, trend, alarms, audit |
-| Protocol | Pymodbus ModbusTcpClient | Modbus TCP read/write |
-| Application | Python functions and ModbusManager | Polling, validation, alarm/event coordination |
-| Persistence | SQLite | Samples, alarm events, audit records |
-| Data handling | Pandas | Query and tabular export |
-| Export | Streamlit download controls | CSV export |
+Current measures include timeouts, bounded retries, exception handling, client closure after failed operations, and visible communication status.
 
-The current application is a single-device prototype. A future multi-device product should separate acquisition workers from UI sessions, use a device registry, apply bounded queues, and supervise each connection independently.
+Further work is required for:
+- Endpoint change detection and connection reinitialization.
+- Explicit Modbus response type and length validation.
+- Backoff policy and reconnect diagnostics.
+- Last-good sample age and explicit quality state.
+- Database lock and disk-full behavior.
+- HMI restart and network restoration tests.
+- Host restart and service supervision.
+- Long-duration resource and stability testing.
+- Prevention of overlapping polling across users/sessions.
+- Consistent handling of timestamps and clock synchronization.
 
-## 6. Data persistence
+## 8. Cybersecurity and safety
 
-The SQLite database uses three principal tables:
+The application must operate only on approved OT network paths. TCP/502 must not be exposed to the public internet. Use segmentation, host allow-lists, controlled remote access, least privilege, secure backup handling, and protected operator access.
 
-### 6.1 samples
-Stores timestamp, device IP, temperature, raw register, mode coil, communication status, response time, and diagnostic message.
+Safety interlocks, permissives, trips, and emergency shutdowns must remain within the PLC or designated safety system. The dashboard must never become the sole means of protection or be used to bypass an interlock.
 
-### 6.2 alarms
-Stores timestamp, alarm code, message, active state, acknowledgement state, acknowledging operator, and acknowledgement timestamp.
+## 9. Verification strategy
 
-### 6.3 audit
-Stores timestamp, operator, action, requested value, read-back value, result, and details.
+The commissioning plan defines read-only mapping checks, data conversion checks, alarm and persistence tests, communication-loss recovery, and a separately approved command-path phase.
 
-SQLite WAL mode is enabled. A production release still needs a defined retention policy, scheduled backup, tested restore, schema migration, disk-full handling, database integrity checks, access controls, and clock synchronization. SQLite records should not be represented as tamper-proof audit evidence without additional controls.
+Evidence should include:
+- HMI/PLC project revision and device firmware.
+- Approved tag mapping sheet.
+- Independent Modbus client readings.
+- Raw-to-engineering comparison at multiple values.
+- Timestamped screenshots and logs.
+- Test execution record with PASS/FAIL/NOT RUN.
+- Defect and corrective action references.
+- Reviewer and process-owner sign-off.
 
-## 7. Installation and operation
+A test plan is not evidence of test completion. No test should be represented as passed until it has been executed and its evidence reviewed.
 
-### 7.1 Prerequisites
-- Supported Windows PC or validated Python host.
-- Python version compatible with the tested dependency set.
-- Network connectivity to the HMI on TCP port 502.
-- Modbus TCP server enabled and mapping configured in the HMI/PLC project.
+## 10. Current limitations and risk register
 
-### 7.2 Installation
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-### 7.3 Start application
-```powershell
-python -m streamlit run app.py
-```
-
-Open `http://localhost:8501` on the host PC. Use the virtual environment for repeatable package installation.
-
-### 7.4 Environment configuration
-| Variable | Default | Purpose |
-|---|---:|---|
-| `HMI_IP` | `192.168.10.222` | HMI address |
-| `HMI_PORT` | `502` | TCP port |
-| `HMI_UNIT_ID` | `1` | Unit/device ID |
-| `TEMP_REGISTER` | `0` | Holding-register offset |
-| `MODE_COIL_ADDRESS` | `2048` | Coil offset |
-| `TEMP_DIVISOR` | `10` | Engineering conversion divisor |
-| `POLL_SECONDS` | `2` | Poll interval |
-| `MODBUS_TIMEOUT` | `2` | Socket timeout |
-| `MODBUS_RETRIES` | `2` | Application-level retry count |
-| `HMI_DB_PATH` | Documents/Delta_HMI_Logs/industrial_hmi.db | SQLite path |
-| `ENABLE_WRITES` | `false` | Supervisory write enable |
-
-## 8. Commissioning procedure
-
-1. Keep writes disabled.
-2. Verify HMI IP, TCP port, Unit ID and network route.
-3. Read register 40001 with an independent Modbus client.
-4. Compare raw values between the independent client and dashboard.
-5. Validate temperature scaling against multiple known readings.
-6. Read coil 02049 and verify indication against PLC/HMI status.
-7. Confirm sample persistence and CSV export.
-8. Test network interruption and restoration under an approved procedure.
-9. Test alarm behavior with a safe simulated value.
-10. Review database restart persistence and backup.
-11. Only after separate approval, validate command semantics and write/read-back behavior on a safe test setup.
-
-## 9. Verification test matrix
-
-| ID | Test | Expected result | Evidence |
+| ID | Limitation / risk | Potential consequence | Recommended action |
 |---|---|---|---|
-| VT-01 | Holding-register read | Dashboard raw value agrees with independent client | Raw-value record |
-| VT-02 | Temperature scaling | Engineering value agrees at multiple points | Mapping sheet |
-| VT-03 | Coil read | Display agrees with verified PLC/HMI status | Screenshot |
-| VT-04 | Network disconnect | Communication fault shown; no fresh value implied | Log |
-| VT-05 | Network recovery | Polling resumes automatically | Recovery timestamps |
-| VT-06 | Invalid address/exception | Invalid response rejected and diagnosed | Log |
-| VT-07 | High threshold | High alarm event created | Alarm record |
-| VT-08 | Low threshold | Low alarm event created | Alarm record |
-| VT-09 | Alarm acknowledgement | Operator and time stored | Database record |
-| VT-10 | Write disabled | Command controls unavailable | Screenshot |
-| VT-11 | Approved command | Coil read-back compared with request | Audit record |
-| VT-12 | App restart | Committed history retained | DB inspection |
-| VT-13 | Soak test | No unexplained crash/resource growth | Soak report |
-| VT-14 | Power interruption | Recovery follows approved procedure | Recovery report |
-| VT-15 | Unauthorized access | Access denied in secured release | Security evidence |
-| VT-16 | Disk full | Controlled failure; no silent corruption | Test log |
-| VT-17 | Time synchronization | Timestamps consistent | Time comparison |
-| VT-18 | CSV export | Export reconciles with stored records | Reconciliation |
+| R-01 | Endpoint changes may reuse an old connected client | Wrong endpoint / misleading communication status | Reconnect on endpoint configuration change |
+| R-02 | Response payload length not explicitly validated | Invalid response handling or runtime exception | Validate response type and item count |
+| R-03 | Free-text operator identity | Weak accountability and spoofable audit label | Implement authenticated identity and RBAC |
+| R-04 | No explicit stale-age state | Operator may misinterpret old data | Add quality state and sample age |
+| R-05 | Basic threshold alarm logic | Chattering or nuisance alarms | Add deadband, delay, priority, lifecycle |
+| R-06 | Single UI-driven acquisition loop | Session-dependent operation and scaling limits | Separate acquisition worker from UI |
+| R-07 | Limited automated tests | Regressions may go undetected | Add unit and simulated integration tests |
+| R-08 | Local SQLite without operational policy | Data loss or storage exhaustion | Retention, backup, restore and capacity tests |
+| R-09 | Optional write path without RBAC | Unauthorized command request | Keep disabled; implement security and approval controls |
+| R-10 | No physical feedback verification | Bit state may be mistaken for equipment success | Add independent process feedback and PLC validation |
 
-No test should be marked passed until executed and supported by evidence. The repository build process has not performed hardware FAT/SAT or production acceptance testing.
-
-## 10. Reliability and production gaps
-
-Priority engineering work:
-- Add explicit data-quality states and stale-value age.
-- Validate configuration inputs and register ranges.
-- Add structured rotating logs and diagnostic export.
-- Add unit tests and simulated Modbus integration tests.
-- Test malformed responses, timeouts, network loss, server restart and recovery.
-- Define alarm deadband, delay, priority and lifecycle.
-- Add authentication, authorization and session management.
-- Add service supervision, controlled shutdown and restart behavior.
-- Add database retention, backup, restore and disk-full tests.
-- Add multi-device connection isolation and load tests.
-- Pin tested dependencies and introduce CI.
-- Add signed packaging, release versioning and rollback.
-- Complete cybersecurity assessment and FAT/SAT.
-
-## 11. Cybersecurity and safety
-
-- Do not expose Modbus TCP port 502 directly to the public internet.
-- Restrict TCP/502 to approved hosts in segmented OT networks.
-- Use an approved VPN or secure remote-access gateway.
-- Protect the host, database, logs and backups.
-- Use named accounts and least privilege in a production version.
-- Keep safety interlocks, permissives, trips and emergency shutdowns in the PLC or designated safety system.
-- Treat command functionality as a separate risk-assessed feature.
-
-## 12. Commercialization strategy
-
-Recommended initial positioning: **Water Treatment Plant Monitoring and Analytics**. A process-specific product can provide value through:
-- SWRO feed, permeate and reject flow monitoring.
-- Pressure, conductivity and temperature trending.
-- Recovery and salt-rejection calculations.
-- High-pressure pump energy and efficiency indicators.
-- Aeration blower energy and runtime.
-- DO/NH4 monitoring and operational performance indicators.
-- Alarm frequency and equipment runtime analytics.
-
-All KPIs must have defined formulas, engineering units, validated instrument inputs, and comparison against trusted plant reference data before being marketed as validated.
+## 11. Development and release strategy
 
 Recommended release gates:
-1. Test-bench demonstration.
-2. Verified tag mapping and scaling.
-3. FAT with recorded evidence.
-4. Monitoring-only pilot.
-5. Reliability and cybersecurity review.
-6. Separate command-path validation if required.
-7. SAT and customer acceptance.
-8. Installer, operator manual, maintenance procedure, support model, and rollback plan.
+
+1. **Engineering baseline:** code review, mapping review, test environment definition.
+2. **Read-only bench verification:** address, scaling, data quality, response and recovery.
+3. **Software reliability:** unit tests, simulated Modbus tests, database tests, soak test.
+4. **Cybersecurity review:** network segmentation, host hardening, identity, permissions, backup.
+5. **Monitoring pilot:** approved site, read-only mode, operator feedback and documented support.
+6. **Command-path review:** separate risk assessment, PLC-side permissives, identity and physical feedback.
+7. **FAT/SAT:** objective acceptance criteria, signed evidence and defect closure.
+8. **Controlled release:** versioning, installer, manual, backup/restore, rollback and support plan.
+
+## 12. Future water-treatment applications
+
+Potential future scope includes SWRO pressure/flow/conductivity monitoring, recovery and salt-rejection calculations, high-pressure pump specific energy, blower energy and runtime, DO/NH4 monitoring, and ABAC performance indicators.
+
+Each KPI must have a controlled definition, formula, units, source tag list, data-quality rules, validation data, and process-owner sign-off. Do not label a calculated indicator as validated until it has been compared with trusted reference data and accepted.
 
 ## 13. Conclusion
 
-The repository establishes a useful proof-of-concept baseline for Modbus monitoring, local history, basic alarm events, acknowledgement, and optional coil write/read-back. It should be treated as an engineering prototype. Production deployment requires actual HMI/PLC validation, reliability testing, cybersecurity controls, alarm philosophy, user management, packaging, and formal customer acceptance.
+The project demonstrates a useful proof-of-concept path from a Delta HMI Modbus TCP interface to a browser dashboard and local data store. Its value is in establishing a documented and extensible engineering baseline. It remains a prototype until the identified software, reliability, cybersecurity, process-validation, and acceptance activities have been completed.
