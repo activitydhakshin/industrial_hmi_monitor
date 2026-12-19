@@ -1,0 +1,107 @@
+# Industrial HMI Monitor
+
+A Python-based industrial monitoring prototype for Delta DOP-series HMIs using Modbus TCP. The initial reference implementation reads a temperature register and a mode-status coil, persists telemetry and events in SQLite, presents trends and alarm records, and supports an explicitly gated supervisory coil command.
+
+> **Engineering status — prototype.** This repository is not a certified SCADA, safety, or control system. It has not passed site FAT/SAT or production acceptance. Keep all process interlocks, permissives, trips, and emergency shutdown functions in the PLC or designated safety system. Do not enable remote writes until the command mapping and operating procedure are formally validated.
+
+## Reference installation
+
+| Parameter | Baseline |
+|---|---|
+| HMI | Delta DOP-107EV |
+| Protocol | Modbus TCP |
+| Reference IP | `192.168.10.222` |
+| TCP port | `502` |
+| Unit ID | `1` |
+| Temperature | Holding-register protocol offset `0` (often displayed as 40001) |
+| Temperature conversion | `raw / 10` (must be confirmed at multiple values) |
+| Mode status | Coil protocol offset `2048` (often displayed as 02049) |
+| Writes | Disabled by default |
+
+Modbus documentation and software differ in whether addresses are displayed as one-based reference numbers or zero-based protocol offsets. Verify each address in the HMI project and with an independent Modbus client. The temperature scaling is inferred from the DIAScreen numeric display configuration; verify it against actual readings. The assumption that coil ON means AUTO and OFF means MANUAL is **not verified**.
+
+## Capabilities in the current prototype
+
+- Modbus TCP polling of a holding register and coil.
+- Configurable connection settings and bounded read retries.
+- Communication status and response-time display.
+- SQLite storage for samples, alarm events, and command audit records.
+- Basic high/low threshold event creation and acknowledgement.
+- CSV export of available history and audit data.
+- Optional coil command with read-back comparison; disabled unless `ENABLE_WRITES=true`.
+
+The implementation is intentionally a single-device prototype. The presence of an audit record or coil read-back does not establish that a physical process reached the requested state.
+
+## Quick start — Windows PowerShell
+
+```powershell
+cd path\to\industrial_hmi_monitor
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+Open `http://localhost:8501` on the host PC. Use `python -m streamlit` rather than relying on a globally installed `streamlit` executable.
+
+## Configuration
+
+The app provides runtime fields for device connection and register settings. The following environment variables establish defaults:
+
+| Variable | Default | Meaning |
+|---|---:|---|
+| `HMI_IP` | `192.168.10.222` | HMI address |
+| `HMI_PORT` | `502` | Modbus TCP port |
+| `HMI_UNIT_ID` | `1` | Modbus unit/device identifier |
+| `TEMP_REGISTER` | `0` | Holding-register offset |
+| `MODE_COIL_ADDRESS` | `2048` | Coil offset |
+| `TEMP_DIVISOR` | `10` | Raw value divisor |
+| `POLL_SECONDS` | `2` | Polling interval |
+| `MODBUS_TIMEOUT` | `2` | Socket timeout in seconds |
+| `MODBUS_RETRIES` | `2` | Application-level read attempts |
+| `HMI_DB_PATH` | `~/Documents/Delta_HMI_Logs/industrial_hmi.db` | SQLite file location |
+| `ENABLE_WRITES` | `false` | Enables the supervisory command controls when true |
+
+To enable writes only after formal review:
+
+```powershell
+$env:ENABLE_WRITES="true"
+python -m streamlit run app.py
+```
+
+Do not use this setting as a substitute for user authentication, authorization, PLC permissives, or a site-approved operating procedure.
+
+## Data and operational considerations
+
+SQLite is used for local persistence. Establish a documented backup schedule, retention policy, disk-capacity monitoring, time synchronization, and restore test before deployment. Protect the database because it may contain process history and operator actions. Do not assume a local SQLite file is a tamper-proof audit system.
+
+## Safety and cybersecurity
+
+- Never expose Modbus TCP port 502 directly to the public internet.
+- Place the host and HMI in an appropriately segmented OT network.
+- Apply firewall allow-lists so only approved hosts can reach the HMI.
+- Use an approved VPN or secure remote-access gateway for support; do not port-forward the HMI.
+- Restrict OS access, protect backups, and use named accounts in any production version.
+- Keep safety interlocks, permissives, trips, and emergency shutdowns in the PLC/safety system.
+- Start with monitoring-only operation. Validate any command path separately under an approved risk assessment.
+
+## Repository map
+
+```text
+industrial_hmi_monitor/
+├── app.py
+├── requirements.txt
+├── README.md
+└── docs/
+    ├── TECHNICAL_REPORT.md
+    ├── SYSTEM_ARCHITECTURE.md
+    ├── COMMUNICATION_DESIGN.md
+    ├── COMMISSIONING_AND_TESTING.md
+    ├── CYBERSECURITY.md
+    └── PRODUCT_ROADMAP.md
+```
+
+## Validation status
+
+The software source and documentation are provided as a prototype baseline. Hardware acceptance, long-duration soak, recovery, security, and command-path tests must be performed on the target HMI/PLC setup and recorded with evidence. See the commissioning and testing document. Do not mark planned tests as passed without execution.
