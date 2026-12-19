@@ -1,3 +1,8 @@
+[Delta HMI Dashboard.pdf](https://github.com/user-attachments/files/36584646/Delta.HMI.Dashboard.pdf)
+<img width="1232" height="424" alt="reading temperature in modscan" src="https://github.com/user-attachments/assets/9edec26a-cb05-4c27-8b4d-084860ddca70" />
+<img width="687" height="374" alt="modbus" src="https://github.com/user-attachments/assets/568d8148-27b0-4ce8-99f5-d050a00fa3c8" />
+<img width="1323" height="694" alt="modscan" src="https://github.com/user-attachments/assets/6eabfb25-aafe-476b-8bd3-132bd064c6ec" />
+<img width="524" height="443" alt="bp" src="https://github.com/user-attachments/assets/c27bcc08-525f-4e64-88c1-429820e1b05b" />
 # Industrial HMI Monitor
 
 A Python-based industrial monitoring prototype for Delta DOP-series HMIs using Modbus TCP. The initial reference implementation reads a temperature register and a mode-status coil, persists telemetry and events in SQLite, presents trends and alarm records, and supports an explicitly gated supervisory coil command.
